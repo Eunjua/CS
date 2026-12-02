@@ -431,11 +431,15 @@ function updateDeliveryNCS() {
   }
 
 
-// ===== 셀을 텍스트 서식으로 강제 지정 후 값 입력 =====
-function setCellText(sheet, rowNum, colNum, value) {
-  var cell = sheet.getRange(rowNum, colNum);
-  cell.setNumberFormat('@');
-  cell.setValue(value !== null && value !== undefined ? value.toString() : '');
+// ===== 유틸: 만든 표를 2행부터 한 번에 입력 =====
+//  칸마다 setValue 하면 건수가 많은 날 6분 제한에 걸린다 (2026-12-02: 1,386건에 약 5분)
+//  textCols: 앞자리 0을 지켜야 하는 열 번호 → 값 입력 전에 텍스트 서식
+function writeRows(sheet, outRows, textCols) {
+  if (outRows.length === 0) return;
+  textCols.forEach(function(col) {
+    sheet.getRange(2, col, outRows.length, 1).setNumberFormat('@');
+  });
+  sheet.getRange(2, 1, outRows.length, outRows[0].length).setValues(outRows);
 }
 
 // ===== 재발급 여부 판정 (체크박스 TRUE 또는 텍스트 "T" 모두 인정) =====
@@ -485,8 +489,7 @@ function createBabyOrKoreanFile(folder, fileName, rows, idx) {
   sheet.getRange(1, 1, 1, headers.length).setValues([headers])
     .setBackground('#4472C4').setFontColor('#FFFFFF').setFontWeight('bold');
 
-  rows.forEach(function(row, i) {
-    var rowNum   = i + 2;
+  var outRows = rows.map(function(row, i) {
     var phone    = formatPhone(row[idx['전화번호']]);
     var yearVal  = row[idx['year']]  ? row[idx['year']].toString().trim() : '';
     var monthVal = row[idx['month']] ? String(Number(row[idx['month']])).padStart(2, '0') : '';
@@ -494,17 +497,20 @@ function createBabyOrKoreanFile(folder, fileName, rows, idx) {
     var birthday = yearVal + monthVal + dayVal;
     var remark   = buildRemark(row, idx);
 
-    sheet.getRange(rowNum, 1).setValue(i + 1);
-    sheet.getRange(rowNum, 2).setValue(row[idx['title_with_grade']] || '');
-    sheet.getRange(rowNum, 3).setValue(row[idx['type_code']] || '');
-    sheet.getRange(rowNum, 4).setValue(row[idx['user_name']] || '');
-    sheet.getRange(rowNum, 5).setValue(birthday);
-    sheet.getRange(rowNum, 6).setValue(row[idx['주소']] || '');
-    setCellText(sheet, rowNum, 7, phone);
-    sheet.getRange(rowNum, 8).setValue('');
-    sheet.getRange(rowNum, 9).setValue(row[idx['exam_score']] || '');
-    sheet.getRange(rowNum, 10).setValue(remark);
+    return [
+      i + 1,
+      row[idx['title_with_grade']] || '',
+      row[idx['type_code']] || '',
+      row[idx['user_name']] || '',
+      birthday,
+      row[idx['주소']] || '',
+      phone,
+      '',
+      row[idx['exam_score']] || '',
+      remark
+    ];
   });
+  writeRows(sheet, outRows, [7]);   // 연락처
 
   paintPersonRows(sheet, rows, idx, headers.length);   // 같은 사람·동명이인 색칠 (행 전체)
   sheet.autoResizeColumns(1, headers.length);
@@ -521,8 +527,7 @@ function createNCSFile(folder, fileName, rows, idx, courseCodeMap, typeAmountMap
   sheet.getRange(1, 1, 1, headers.length).setValues([headers])
     .setBackground('#4472C4').setFontColor('#FFFFFF').setFontWeight('bold');
 
-  rows.forEach(function(row, i) {
-    var rowNum         = i + 2;
+  var outRows = rows.map(function(row) {
     var phone          = formatPhone(row[idx['전화번호']]);
     var titleWithGrade = (row[idx['title_with_grade']] || '').toString().trim();
     var typeCode       = (row[idx['type_code']] || '').toString().trim();
@@ -532,19 +537,22 @@ function createNCSFile(folder, fileName, rows, idx, courseCodeMap, typeAmountMap
     var dayVal         = row[idx['day']]   ? String(Number(row[idx['day']])).padStart(2, '0')   : '';
     var remark         = buildRemark(row, idx);
 
-    sheet.getRange(rowNum, 1).setValue(row[idx['user_name']] || '');
-    sheet.getRange(rowNum, 2).setValue(row[idx['year']] || '');
-    setCellText(sheet, rowNum, 3, monthVal);
-    setCellText(sheet, rowNum, 4, dayVal);
-    setCellText(sheet, rowNum, 5, phone);
-    sheet.getRange(rowNum, 6).setValue(titleWithGrade);
-    sheet.getRange(rowNum, 7).setValue(typeCode);
-    sheet.getRange(rowNum, 8).setValue(row[idx['주소']] || '');
-    sheet.getRange(rowNum, 9).setValue('보살핌3');
-    sheet.getRange(rowNum, 10).setValue(courseCode);
-    sheet.getRange(rowNum, 11).setValue(amount ? amount.toString() : '');
-    sheet.getRange(rowNum, 12).setValue(remark);
+    return [
+      row[idx['user_name']] || '',
+      row[idx['year']] || '',
+      monthVal,
+      dayVal,
+      phone,
+      titleWithGrade,
+      typeCode,
+      row[idx['주소']] || '',
+      '보살핌3',
+      courseCode,
+      amount ? amount.toString() : '',
+      remark
+    ];
   });
+  writeRows(sheet, outRows, [3, 4, 5]);   // 생월·생일·연락처
 
   paintPersonRows(sheet, rows, idx, headers.length);   // 같은 사람·동명이인 색칠 (행 전체)
   sheet.autoResizeColumns(1, headers.length);
@@ -571,8 +579,7 @@ function createDeliveryCheckFile(folder, fileName, rows, idx) {
   sheet.getRange(1, 1, 1, headers.length).setValues([headers])
     .setBackground('#4472C4').setFontColor('#FFFFFF').setFontWeight('bold');
 
-  rows.forEach(function(row, i) {
-    var rowNum    = i + 2;
+  var outRows = rows.map(function(row) {
     var yearVal   = row[idx['year']]  ? row[idx['year']].toString().trim() : '';
     var monthVal  = row[idx['month']] ? String(Number(row[idx['month']])).padStart(2, '0') : '';
     var dayVal    = row[idx['day']]   ? String(Number(row[idx['day']])).padStart(2, '0')   : '';
@@ -580,15 +587,18 @@ function createDeliveryCheckFile(folder, fileName, rows, idx) {
     var phone     = formatPhone(row[idx['전화번호']]);
     var issueType = formatIssueType(row[idx['type_code']]);
 
-    sheet.getRange(rowNum, 1).setValue(row[idx['user_name']] || '');
-    setCellText(sheet, rowNum, 2, birthday);   // 앞자리 0 보존 위해 텍스트
-    sheet.getRange(rowNum, 3).setValue(row[idx['title_with_grade']] || '');
-    sheet.getRange(rowNum, 4).setValue(row[idx['주소']] || '');
-    sheet.getRange(rowNum, 5).setValue(issueType);
-    sheet.getRange(rowNum, 6).setValue(reissueFlag(row, idx));
-    // 7번째 열은 비워 둠
-    setCellText(sheet, rowNum, 8, phone);      // 앞자리 0 보존 위해 텍스트
+    return [
+      row[idx['user_name']] || '',
+      birthday,
+      row[idx['title_with_grade']] || '',
+      row[idx['주소']] || '',
+      issueType,
+      reissueFlag(row, idx),
+      '',        // 7번째 열은 비워 둠
+      phone
+    ];
   });
+  writeRows(sheet, outRows, [2, 8]);   // 생년월일·전화번호
 
   paintPersonRows(sheet, rows, idx, headers.length);   // 같은 사람·동명이인 색칠 (행 전체)
   sheet.autoResizeColumns(1, headers.length);
@@ -846,6 +856,7 @@ function clearDatesForInvalidRows(sheet, idx) {
   var shipColIdx  = idx['배송일자'];
   var makeColIdx  = idx['제작일자'];
 
+  var cells = [];   // 지울 칸 주소를 모아서 한 번에 지움
   data.slice(1).forEach(function(row, i) {
     var rowNum      = i + 2;
     var isInvalid   = row[validColIdx].toString().trim() === 'F';
@@ -853,10 +864,11 @@ function clearDatesForInvalidRows(sheet, idx) {
     var hasMakeDate = row[makeColIdx] !== '' && row[makeColIdx] !== null;
 
     if (isInvalid) {
-      if (hasShipDate) sheet.getRange(rowNum, shipColIdx + 1).clearContent();
-      if (hasMakeDate) sheet.getRange(rowNum, makeColIdx + 1).clearContent();
+      if (hasShipDate) cells.push(SRC_COL['배송일자'] + rowNum);
+      if (hasMakeDate) cells.push(SRC_COL['제작일자'] + rowNum);
     }
   });
+  if (cells.length > 0) sheet.getRangeList(cells).clearContent();
 }
 
 // ===== 유틸: 파일을 특정 폴더로 이동 =====
