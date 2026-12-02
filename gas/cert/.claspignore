@@ -2,3 +2,4 @@
 # (테스트 파일은 node 전용이라 올라가면 실행 오류가 납니다)
 colIdx.test.js
 node_modules/**
+.local.json

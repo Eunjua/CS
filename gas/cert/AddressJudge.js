@@ -5,35 +5,40 @@
 // 주소는 "쉼표 앞 = 주소 검색으로 고른 주소, 쉼표 뒤 = 고객이 직접 쓴 상세주소".
 // 판정값: '불일치' / '동호수' / '확인필요'(조회 실패 — 시트에 넣지 않음) / ''(문제 없음)
 // 카카오 조회는 lookup(q) 로 받는다. 결과 없음(조회 실패)은 null.
+//
+// 2026-12-02: 카카오맵 모바일 검색 화면(m.map.kakao.com)이 11/30 개편으로 주소를 화면에 싣지 않게 돼
+// 카카오 공식 로컬 API(주소 검색 + 키워드 검색)로 바꿨다. 판정 규칙이 쓰는 모양(addr·places)은 예전 그대로 맞춘다.
+//   addr   = { main: 도로명 주소, rel: 지번 주소, bld: 건물명, pt: '경도,위도' }
+//   places = [[이름, 분류, 주소], ...] — 그 주소에 있는 장소(아파트 판단용)
 
-var KAKAO_URL = 'https://m.map.kakao.com/actions/searchView?q=';
+var KAKAO_API = 'https://dapi.kakao.com/v2/local/search/';
 
-// ---------- 카카오맵 응답 읽기 ----------
-// 카카오맵 모바일 검색 화면에서 주소 블록(도로명·지번·건물명·좌표)과 장소 목록(이름·분류·주소)
-function parseKakao_(t) {
-  var res = { addr: null, places: [] };
-  var m = /var addressData = \{\};\s*addressData = \{([\s\S]*?)\};/.exec(t);
-  if (m) {
-    var blk = m[1];
-    var g = function(k) { var x = new RegExp(k + "\\s*:\\s*'(.*?)'").exec(blk); return x ? x[1] : ''; };
-    res.addr = { main: g('mainAddress'), rel: g('relAddress'), bld: g('buildingName'),
-                 pt: g('point_wx') + ',' + g('point_wy') };
-  }
-  var re = /data-type="place"[\s\S]*?<strong class="tit_g">([\s\S]*?)<\/strong><span class="txt_ginfo[^"]*">([\s\S]*?)<\/span>[\s\S]*?<span class="txt_g">([\s\S]*?)<\/span>/g;
-  var pm;
-  while ((pm = re.exec(t))) {
-    res.places.push([unescapeHtml_(pm[1]).trim(), unescapeHtml_(pm[2]).trim(), unescapeHtml_(pm[3]).trim()]);
-    if (res.places.length >= 15) break;
-  }
-  return res;
+// q 하나에 보낼 요청 2개(주소 검색·키워드 검색)
+function kakaoRequests_(q, key) {
+  var h = { Authorization: 'KakaoAK ' + key };
+  return [
+    { url: KAKAO_API + 'address.json?size=1&query=' + encodeURIComponent(q), headers: h, muteHttpExceptions: true },
+    { url: KAKAO_API + 'keyword.json?size=15&query=' + encodeURIComponent(q), headers: h, muteHttpExceptions: true }
+  ];
 }
 
-function unescapeHtml_(s) {
-  var named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', middot: '·' };
-  return s.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, function(all, e) {
-    if (e[0] === '#') return String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10));
-    return named.hasOwnProperty(e) ? named[e] : all;
+// 두 응답(JSON 글)을 판정 규칙이 쓰는 모양으로
+function parseKakaoApi_(addrText, kwText) {
+  var res = { addr: null, places: [] };
+  var d = (JSON.parse(addrText).documents || [])[0];
+  // 동·도로 이름까지만 맞은 결과(번지·건물번호 없음)는 주소를 찾은 게 아니다
+  if (d && (d.address_type === 'REGION_ADDR' || d.address_type === 'ROAD_ADDR')) {
+    var road = d.road_address, jb = d.address;
+    res.addr = { main: road ? road.address_name : (jb ? jb.address_name : d.address_name),
+                 rel: jb ? jb.address_name : '',
+                 bld: road ? (road.building_name || '') : '',
+                 pt: d.x + ',' + d.y };
+  }
+  (JSON.parse(kwText).documents || []).forEach(function(p) {
+    var cat = (p.category_name || '').split('>').pop().trim();
+    res.places.push([p.place_name || '', cat, p.road_address_name || p.address_name || '']);
   });
+  return res;
 }
 
 // ---------- 작은 도구 ----------
@@ -61,13 +66,15 @@ function area_(rel) {
 
 function num_(s) { s = String(s).trim(); return s === '' ? NaN : Number(s); }
 
-// 카카오 좌표(WCONGNAMUL, 1m = 2.5)로 직선거리
+// 좌표('경도,위도')로 직선거리(km)
 function distKm_(p1, p2) {
   var a = p1.split(','), b = p2.split(',');
   if (a.length !== 2 || b.length !== 2) return null;
   var x1 = num_(a[0]), y1 = num_(a[1]), x2 = num_(b[0]), y2 = num_(b[1]);
   if ([x1, y1, x2, y2].some(isNaN)) return null;
-  return Math.hypot(x1 - x2, y1 - y2) / 2500;
+  var rad = Math.PI / 180;
+  var dx = (x1 - x2) * rad * Math.cos((y1 + y2) / 2 * rad), dy = (y1 - y2) * rad;
+  return Math.hypot(dx, dy) * 6371;
 }
 
 // 파이썬 difflib.SequenceMatcher(None, a, b).ratio() 와 같은 값 (짧은 글자라 autojunk 없음)

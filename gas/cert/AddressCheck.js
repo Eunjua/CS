@@ -14,9 +14,11 @@ var ADDR_FLAG = 'F';
 var ADDR_YELLOW = '#ffff00';
 var ADDR_VALUES = ['불일치', '동호수', '확인필요'];
 var ADDR_TIME_BUDGET_MS = 4.5 * 60 * 1000;   // 판정·조회에 쓰는 시간. 나머지는 시트 입력용
-var ADDR_BATCH = 30;                         // 카카오 동시 조회 수
+var ADDR_BATCH = 30;                         // 카카오 동시 조회 수(주소 30개 = 요청 60개)
 var ADDR_CACHE_SEC = 6 * 60 * 60;            // 조회 결과 보관(앱스크립트 최대 6시간)
 var ADDR_MISSING = {};
+var ADDR_KEY_PROP = 'KAKAO_REST_KEY';        // 카카오 REST API 키 — 스크립트 속성에 둔다(공개 저장소라 코드에 쓰지 않음)
+var ADDR_KEY_BAD = {};
 
 // 두 번 눌러 동시에 돌지 않게 문서 단위로 잠근다 (2026-10-12: 두 번 돌아 결과 창이 두 번 뜸)
 function checkAddresses() {
@@ -36,6 +38,11 @@ function checkAddresses() {
 function addrRun_(ui) {
   var ss = SpreadsheetApp.getActive();
   var started = Date.now();
+  if (!PropertiesService.getScriptProperties().getProperty(ADDR_KEY_PROP)) {
+    ui.alert('주소 확인 — 설정 필요',
+      '카카오 API 키가 이 시트 스크립트에 없어요.\n은주에게 알려 주세요. (스크립트 속성 ' + ADDR_KEY_PROP + ')', ui.ButtonSet.OK);
+    return;
+  }
   var t = addrOpen_(ss);
   var rows = addrTodo_(t);
   if (!rows.length) {
@@ -44,7 +51,16 @@ function addrRun_(ui) {
   }
   ss.toast(rows.length + '행 확인 중이에요. 끝나면 결과 창이 떠요(행이 많으면 몇 분). 그동안 다시 누르지 마세요.', '🏠 주소 확인', 60);
 
-  var judged = addrJudgeAll_(rows, started);
+  var judged;
+  try {
+    judged = addrJudgeAll_(rows, started);
+  } catch (err) {
+    if (err !== ADDR_KEY_BAD) throw err;
+    ui.alert('주소 확인 — 멈춤',
+      '카카오가 API 키를 받아 주지 않아요(키가 틀렸거나, 카카오맵 사용 설정이 꺼져 있음).\n' +
+      '시트에는 아무것도 넣지 않았어요. 은주에게 알려 주세요.', ui.ButtonSet.OK);
+    return;
+  }
   if (judged.partial) {
     ui.alert('주소 확인 — 한 번 더 눌러 주세요',
       '확인할 행이 많아 시간이 모자랐어요 (' + rows.length + '행).\n' +
@@ -113,8 +129,9 @@ function addrJudgeAll_(rows, started) {
 // 조회 결과 보관함(6시간) → 없으면 카카오. 시간이 다 되면 false
 function addrFetchMany_(qs, memo, fails, started) {
   var cache = CacheService.getScriptCache();
+  // 'a' = 공식 API 결과(12/2~). 예전 지도 화면 결과('k')와 좌표 단위가 달라 섞지 않는다
   var keyOf = function(q) {
-    return 'k' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, q, Utilities.Charset.UTF_8));
+    return 'a' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, q, Utilities.Charset.UTF_8));
   };
   var todo = [];
   for (var i = 0; i < qs.length; i += 100) {
@@ -127,12 +144,12 @@ function addrFetchMany_(qs, memo, fails, started) {
     });
   }
   var failed = false;
+  var key = PropertiesService.getScriptProperties().getProperty(ADDR_KEY_PROP);
   for (var j = 0; j < todo.length; j += ADDR_BATCH) {
     if (Date.now() - started > ADDR_TIME_BUDGET_MS) return false;
     var batch = todo.slice(j, j + ADDR_BATCH);
-    var reqs = batch.map(function(q) {
-      return { url: KAKAO_URL + encodeURIComponent(q), headers: { 'User-Agent': 'Mozilla/5.0' }, muteHttpExceptions: true };
-    });
+    var reqs = [];   // q 하나에 2개씩: [주소 검색, 키워드 검색]
+    batch.forEach(function(q) { reqs.push.apply(reqs, kakaoRequests_(q, key)); });
     var res;
     try {
       res = UrlFetchApp.fetchAll(reqs);
@@ -141,9 +158,11 @@ function addrFetchMany_(qs, memo, fails, started) {
     }
     var put = {};
     batch.forEach(function(q, k) {
-      var r = res[k];
-      if (r && r.getResponseCode() === 200) {
-        memo[q] = parseKakao_(r.getContentText('UTF-8'));
+      var ra = res[2 * k], rk = res[2 * k + 1];
+      var codeA = ra ? ra.getResponseCode() : 0, codeK = rk ? rk.getResponseCode() : 0;
+      if (codeA === 401 || codeA === 403 || codeK === 401 || codeK === 403) throw ADDR_KEY_BAD;
+      if (codeA === 200 && codeK === 200) {
+        memo[q] = parseKakaoApi_(ra.getContentText('UTF-8'), rk.getContentText('UTF-8'));
         var s = JSON.stringify(memo[q]);
         if (s.length < 90000) put[keyOf(q)] = s;
       } else {
