@@ -417,12 +417,23 @@ function updateDeliveryNCS() {
         if (n > 0) { nameMatch++; matchCount++; filledCount += n; }
       });
 
+      // 3차: 유료 자격증과 한 상자로 나간 무료 자격증 (1차에서 유료 줄만 채워져 빈칸으로 남은 것)
+      var freeFills = findFreeCertTracking(summaryData, sIdx, function(certName) {
+        return NCS_TYPES.indexOf(getCertType(certName)) !== -1;
+      });
+      freeFills.forEach(function(f) {
+        summarySheet.getRange(f.row + 1, trackingColS).setValue(f.tracking);
+        summaryData[f.row][sIdx['송장번호']] = f.tracking;
+      });
+      filledCount += freeFills.length;
+
       SpreadsheetApp.getUi().alert(
         'NCS 배송 업데이트 완료!\n\n' +
         '✅ 송장 입력: ' + filledCount + '건 (합배송 포함)\n' +
         '✅ 이번에 매칭: ' + matchCount + ' / ' + totalCount + '건\n' +
         '   · 품목명으로: ' + itemMatch + '건\n' +
         '   · 이름·전화번호로: ' + nameMatch + '건\n' +
+        '🎁 무료 자격증 합배송: ' + freeFills.length + '건\n' +
         '☑️ 이미 입력됨: ' + alreadyCount + '건\n' +
         '⚠️ 못 찾음: ' + (totalCount - alreadyCount - matchCount) + '건'
       );
@@ -643,6 +654,43 @@ function parseItemName(item) {
     .filter(function(n) { return n !== ''; });
   if (nos.length === 0) return null;
   return { code: m[1], nos: nos };
+}
+
+// 송장이 빈 무료 자격증(free-cert-…) 줄 → 한 상자로 나간 유료 자격증의 송장번호 찾기
+//  같은 상자 = 배송일·제작일자·이름·전화번호가 모두 같음 (송장업로드가 제작일자별로 묶기 때문)
+//  isNcs(자격증명): 베이비시터는 따로 발송되므로 제외. 송장이 2개 이상이면 빈칸으로 둠
+//  반환: [{ row: summaryData 배열 번호, tracking: 송장번호 }]
+function findFreeCertTracking(summaryData, sIdx, isNcs) {
+  var paid = {};    // 상자 key → 유료 줄 송장번호 목록 (중복 없이)
+  var blanks = [];  // 송장이 빈 무료 줄
+
+  for (var r = 1; r < summaryData.length; r++) {
+    var row = summaryData[r];
+    if (isCancelled(row[sIdx['취소']]) || !isNcs(row[sIdx['자격증']])) continue;
+
+    var shipDate = normalizeDate(row[sIdx['배송일']]);
+    var makeDate = normalizeDate(row[sIdx['제작일자']]);
+    var name     = (row[sIdx['이름']] || '').toString().trim();
+    var phone    = normalizePhone(row[sIdx['전화번호']]);
+    if (!shipDate || !makeDate || !name || !phone) continue;
+
+    var key      = [shipDate, makeDate, name, phone].join('|');
+    var tracking = (row[sIdx['송장번호']] || '').toString().trim();
+    var orderId  = (row[sIdx['order_id']] || '').toString().trim();
+
+    if (orderId.indexOf('free-cert-') === 0) {
+      if (!tracking) blanks.push({ row: r, key: key });
+    } else if (certNo(orderId) && tracking) {
+      if (!paid[key]) paid[key] = [];
+      if (paid[key].indexOf(tracking) === -1) paid[key].push(tracking);
+    }
+  }
+
+  return blanks.filter(function(b) {
+    return paid[b.key] && paid[b.key].length === 1;
+  }).map(function(b) {
+    return { row: b.row, tracking: paid[b.key][0] };
+  });
 }
 
 // 정렬된 rows → 송장업로드 출력 행 배열 (사람 단위로 묶음)

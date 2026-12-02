@@ -234,3 +234,39 @@ assert.strictEqual(parseItemName('()'), null);
 assert.strictEqual(parseItemName(''), null);
 assert.strictEqual(parseItemName(null), null);
 assert.strictEqual(parseItemName('자격증'), null);
+
+// ===== NCS 배송 업데이트 3차: 무료 자격증 합배송 =====
+global.Utilities = { formatDate: function(d) {
+  return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+} };
+global.Session = { getScriptTimeZone: function() { return 'Asia/Seoul'; } };
+var sm = buildIdx(SUM_COL);
+function 집계(주문, 송장, 바꿀것) {
+  var v = { '배송일': '2026. 11. 23', '이름': '홍길동', '전화번호': '01012345678', '자격증': '실버케어지도사 1급',
+            '송장번호': 송장, '취소': '', 'order_id': 주문, '제작일자': '2026-11-23' };
+  Object.keys(바꿀것 || {}).forEach(function(k) { v[k] = 바꿀것[k]; });
+  var r = []; Object.keys(v).forEach(function(k) { r[sm[k]] = v[k]; });
+  return r;
+}
+function 합배송(rows) {
+  return findFreeCertTracking([[]].concat(rows), sm, function(c) { return c.indexOf('베이비시터') === -1; });
+}
+var 유료 = '01M7-certification-47-abc', 무료 = 'free-cert-1';
+// 같은 상자 → 유료 줄 송장을 그대로 (무료 줄이 위에 있어도)
+assert.deepStrictEqual(합배송([집계(유료, 'T1'), 집계(무료, '')]), [{ row: 2, tracking: 'T1' }]);
+assert.deepStrictEqual(합배송([집계(무료, ''), 집계(유료, 'T1')]), [{ row: 1, tracking: 'T1' }]);
+// 같은 송장의 유료 2건 → 채움 / 송장이 2개 → 빈칸
+assert.strictEqual(합배송([집계(유료, 'T1'), 집계(유료, 'T1'), 집계(무료, '')]).length, 1);
+assert.strictEqual(합배송([집계(유료, 'T1'), 집계(유료, 'T2'), 집계(무료, '')]).length, 0);
+// 이미 송장이 있는 무료 줄은 안 건드림
+assert.strictEqual(합배송([집계(유료, 'T1'), 집계(무료, 'T9')]).length, 0);
+// 하나라도 다르거나 제작일자가 없으면 빈칸
+[{ '제작일자': '2026-11-20' }, { '제작일자': '' }, { '배송일': '2026. 11. 26' }, { '이름': '김길동' },
+ { '전화번호': '01012345679' }, { '취소': true }].forEach(function(다름) {
+  assert.strictEqual(합배송([집계(유료, 'T1'), 집계(무료, '', 다름)]).length, 0, JSON.stringify(다름));
+});
+// 양쪽 다 제작일자가 없음 / 유료가 취소 / 유료가 베이비시터 / 유료 송장 없음 → 빈칸
+assert.strictEqual(합배송([집계(유료, 'T1', { '제작일자': '' }), 집계(무료, '', { '제작일자': '' })]).length, 0);
+assert.strictEqual(합배송([집계(유료, 'T1', { '취소': true }), 집계(무료, '')]).length, 0);
+assert.strictEqual(합배송([집계(유료, 'T1', { '자격증': '베이비시터 1급' }), 집계(무료, '')]).length, 0);
+assert.strictEqual(합배송([집계(유료, ''), 집계(무료, '')]).length, 0);
