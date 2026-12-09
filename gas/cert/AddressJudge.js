@@ -264,8 +264,13 @@ function judgeRow(row, a, lookup) {
     var multi = isApt_(br)[0] || !!bj.bld || /\(.*,.*\)/.test(b);
     // 102·301·1203처럼 십의 자리가 0인 3~4자리는 번지보다 호수다 (2026-10-08: 빌라 102·301호가 불일치로 잡힘)
     var isUnit = !!(mnum && /^[1-9]\d?0\d$/.test(mnum[1]));
+    // 101/203·102-1003·101 203·102.1003처럼 숫자 두 덩어리(앞 3~4자리, 뒤가 호수 모양)는 동-호다.
+    // 카카오가 아파트로 못 알아봐도 번지로 읽지 않는다 (2026-12-09: 아파트 동-호가 불일치로 잡힘)
+    var isDongHo = /^\d{3,4}\s*[-\/.\s]\s*[1-9]\d?0\d$/.test(normDetail_(dt).trim());
     if (isUnit) {
       out.note = '숫자만 적음·호수로 봄';
+    } else if (isDongHo) {
+      out.note = '숫자만 적음·동-호로 봄';
     } else if (mnum && !multi && mnum[1].length >= 2) {
       var n = mnum[1];
       var t2 = tail ? tail[2] : '';
