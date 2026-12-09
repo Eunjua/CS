@@ -63,19 +63,25 @@ function aiRequest_(r, key) {
   };
 }
 
-// 응답 → { verdict, reason }. 못 읽으면 null
+// 응답 → { verdict, reason }. 못 읽으면 { err: 결과 창에 보여줄 이유 } (2026-12-09: 이유 없이 실패해 원인을 못 찾음)
 function aiParse_(res) {
-  if (!res || res.getResponseCode() !== 200) return null;
-  var body = JSON.parse(res.getContentText('UTF-8'));
-  if (body.stop_reason !== 'end_turn') return null;   // refusal·max_tokens 등은 믿지 않는다
+  if (!res) return { err: 'AI에 연결하지 못함' };
+  var code = res.getResponseCode(), body = null;
+  try { body = JSON.parse(res.getContentText('UTF-8')); } catch (e) { body = null; }
+  if (code !== 200) {
+    var msg = body && body.error ? (body.error.type || '') + ' ' + (body.error.message || '') : '';
+    return { err: 'AI 오류 ' + code + (msg.trim() ? ' — ' + msg.trim().slice(0, 200) : '') };
+  }
+  if (!body) return { err: 'AI 응답을 읽지 못함' };
+  if (body.stop_reason !== 'end_turn') return { err: 'AI 답이 중간에 멈춤(' + body.stop_reason + ')' };   // refusal·max_tokens 등은 믿지 않는다
   var text = (body.content || []).filter(function(b) { return b.type === 'text'; })
                                  .map(function(b) { return b.text; }).join('');
   try {
     var v = JSON.parse(text);
-    if (['같음', '다름', '모름'].indexOf(v.verdict) < 0) return null;
+    if (['같음', '다름', '모름'].indexOf(v.verdict) < 0) return { err: 'AI 답 형식이 다름' };
     return { verdict: v.verdict, reason: String(v.reason || '') };
   } catch (e) {
-    return null;
+    return { err: 'AI 답 형식이 다름' };
   }
 }
 
@@ -93,18 +99,23 @@ function addrAskAI_(results, started) {
       break;
     }
     var batch = todo.slice(i, i + AI_BATCH);
-    var res;
+    var res, fetchErr = '';
     try {
       res = UrlFetchApp.fetchAll(batch.map(function(r) { return aiRequest_(r, key); }));
     } catch (err) {
+      fetchErr = 'AI에 연결하지 못함 — ' + String(err).split(key).join('***').slice(0, 200);
       res = batch.map(function() { return null; });
     }
     batch.forEach(function(r, k) {
       out.asked++;
-      var v = null;
-      try { v = aiParse_(res[k]); } catch (e) { v = null; }
-      if (!v || v.verdict === '모름') {
-        out.unsure.push([r.row, v ? v.reason : 'AI 답을 받지 못함']);
+      var v;
+      try { v = aiParse_(res[k]); } catch (e) { v = { err: 'AI 응답 처리 중 오류 — ' + e }; }
+      if (v.err) {
+        out.unsure.push([r.row, fetchErr || v.err]);
+        return;
+      }
+      if (v.verdict === '모름') {
+        out.unsure.push([r.row, v.reason]);
         return;
       }
       r.note += ' / AI: ' + v.verdict + ' — ' + v.reason;
