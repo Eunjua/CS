@@ -22,7 +22,7 @@ var ADDR_KEY_BAD = {};
 
 // 두 번 눌러 동시에 돌지 않게 문서 단위로 잠근다 (2026-10-12: 두 번 돌아 결과 창이 두 번 뜸)
 function checkAddresses() {
-  // 구글 권한 창에서 '외부 서비스에 연결'을 빼고 허용하면 카카오·Claude 조회가 막힌다(2026-12-09).
+  // 구글 권한 창에서 '외부 서비스에 연결'을 빼고 허용하면 카카오 조회가 막힌다(2026-12-09).
   // 빠진 권한이 있으면 여기서 멈추고 허용 창을 다시 띄운다. 다 있으면 아무 일 없이 지나간다.
   if (typeof ScriptApp.requireAllScopes === 'function') ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
   var ui = SpreadsheetApp.getUi();
@@ -83,14 +83,6 @@ function addrRun_(ui) {
     return;
   }
 
-  // 확인필요 행만 Claude에게 다시 묻는다(AddressAI.js). 실패해도 확인필요 그대로 두고 계속한다
-  var ai = { asked: 0, same: [], diff: [], unsure: [], skip: '' };
-  try {
-    ai = addrAskAI_(results, started);
-  } catch (err) {
-    ai.skip = 'AI 확인 중 오류: ' + err;
-  }
-
   var cells = results.filter(function(r) { return ADDR_VALUES.indexOf(r.res) >= 0; });
   var w = addrWrite_(ss, cells);
 
@@ -104,15 +96,7 @@ function addrRun_(ui) {
   if (!cells.length) msg += '문제 있는 행이 없어요. 시트에 넣은 칸 없음.\n';
   if (bad.length) msg += '불일치 ' + bad.length + '행: ' + bad.join(', ') + '\n';
   if (unit.length) msg += '동호수 ' + unit.length + '행: ' + unit.join(', ') + '\n';
-  if (review.length) msg += '확인필요 ' + review.length + '행: ' + review.join(', ') + '\n  → 카카오·AI로 판단이 안 된 주소예요. 직접 보고 다르면 불일치로 바꿔 주세요.\n';
-  if (ai.asked) {
-    var line = function(p) { return '  ' + p[0] + '행: ' + p[1] + '\n'; };
-    msg += '\n[AI 확인] 확인필요 ' + ai.asked + '행을 물어봤어요\n';
-    if (ai.same.length) msg += '같은 곳 → 통과 ' + ai.same.length + '행\n' + ai.same.map(line).join('');
-    if (ai.diff.length) msg += '다른 곳 → 불일치 ' + ai.diff.length + '행\n' + ai.diff.map(line).join('');
-    if (ai.unsure.length) msg += '판단 못함 → 확인필요 그대로 ' + ai.unsure.length + '행\n' + ai.unsure.map(line).join('');
-  }
-  if (ai.skip) msg += '\n[AI 확인] ' + ai.skip + '\n';
+  if (review.length) msg += '확인필요 ' + review.length + '행: ' + review.join(', ') + '\n  → 카카오로 판단이 안 된 주소예요. 직접 보고 다르면 불일치로 바꿔 주세요.\n';
   if (w.written.length) msg += '\n넣은 행은 유효성검사 칸에 F를 넣고 노랗게 칠했어요.\n';
   if (drop.length) msg += '\n아파트인데 동·호 대신 받을 곳(관리사무소 등)을 적은 행 ' + drop.length + '개: ' + drop.join(', ') + ' (안 넣음)\n';
   if (w.skipped.length) msg += '\n그사이 다른 사람이 고친 행이라 건너뜀: ' + w.skipped.join(', ') + '\n';
