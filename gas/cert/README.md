@@ -33,6 +33,7 @@ git diff                        # 로컬과 뭐가 다른지 확인
 
 - `Code.js` — 자격증 발급·배송·정산 스크립트 본체
 - `AddressCheck.js` · `AddressJudge.js` — 메뉴 「🏠 주소 확인」(배송 전 주소 불일치·동호수·확인필요 표시). 판정 규칙은 `AddressJudge.js`
+- `AddressAI.js` — 주소 확인에서 확인필요가 나온 행만 Claude에게 다시 물음(같음→통과·다름→불일치·모름→그대로). 키는 스크립트 속성 `ANTHROPIC_API_KEY`, 없으면 묻지 않음
 - `appsscript.json` — 시간대·런타임 설정 (건드릴 일 거의 없음)
 - `.clasp.json` — 어느 시트에 배포할지 가리키는 주소. git에 올리지 않음 (`.gitignore` 처리)
 

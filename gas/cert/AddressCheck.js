@@ -80,6 +80,14 @@ function addrRun_(ui) {
     return;
   }
 
+  // 확인필요 행만 Claude에게 다시 묻는다(AddressAI.js). 실패해도 확인필요 그대로 두고 계속한다
+  var ai = { asked: 0, same: [], diff: [], unsure: [], skip: '' };
+  try {
+    ai = addrAskAI_(results, started);
+  } catch (err) {
+    ai.skip = 'AI 확인 중 오류: ' + err;
+  }
+
   var cells = results.filter(function(r) { return ADDR_VALUES.indexOf(r.res) >= 0; });
   var w = addrWrite_(ss, cells);
 
@@ -93,7 +101,15 @@ function addrRun_(ui) {
   if (!cells.length) msg += '문제 있는 행이 없어요. 시트에 넣은 칸 없음.\n';
   if (bad.length) msg += '불일치 ' + bad.length + '행: ' + bad.join(', ') + '\n';
   if (unit.length) msg += '동호수 ' + unit.length + '행: ' + unit.join(', ') + '\n';
-  if (review.length) msg += '확인필요 ' + review.length + '행: ' + review.join(', ') + '\n  → 카카오로 판단이 안 된 주소예요. 직접 보고 다르면 불일치로 바꿔 주세요.\n';
+  if (review.length) msg += '확인필요 ' + review.length + '행: ' + review.join(', ') + '\n  → 카카오·AI로 판단이 안 된 주소예요. 직접 보고 다르면 불일치로 바꿔 주세요.\n';
+  if (ai.asked) {
+    var line = function(p) { return '  ' + p[0] + '행: ' + p[1] + '\n'; };
+    msg += '\n[AI 확인] 확인필요 ' + ai.asked + '행을 물어봤어요\n';
+    if (ai.same.length) msg += '같은 곳 → 통과 ' + ai.same.length + '행\n' + ai.same.map(line).join('');
+    if (ai.diff.length) msg += '다른 곳 → 불일치 ' + ai.diff.length + '행\n' + ai.diff.map(line).join('');
+    if (ai.unsure.length) msg += '판단 못함 → 확인필요 그대로 ' + ai.unsure.length + '행\n' + ai.unsure.map(line).join('');
+  }
+  if (ai.skip) msg += '\n[AI 확인] ' + ai.skip + '\n';
   if (w.written.length) msg += '\n넣은 행은 유효성검사 칸에 F를 넣고 노랗게 칠했어요.\n';
   if (drop.length) msg += '\n아파트인데 동·호 대신 받을 곳(관리사무소 등)을 적은 행 ' + drop.length + '개: ' + drop.join(', ') + ' (안 넣음)\n';
   if (w.skipped.length) msg += '\n그사이 다른 사람이 고친 행이라 건너뜀: ' + w.skipped.join(', ') + '\n';
