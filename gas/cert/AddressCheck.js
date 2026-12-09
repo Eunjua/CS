@@ -22,6 +22,9 @@ var ADDR_KEY_BAD = {};
 
 // 두 번 눌러 동시에 돌지 않게 문서 단위로 잠근다 (2026-10-12: 두 번 돌아 결과 창이 두 번 뜸)
 function checkAddresses() {
+  // 구글 권한 창에서 '외부 서비스에 연결'을 빼고 허용하면 카카오·Claude 조회가 막힌다(2026-12-09).
+  // 빠진 권한이 있으면 여기서 멈추고 허용 창을 다시 띄운다. 다 있으면 아무 일 없이 지나간다.
+  if (typeof ScriptApp.requireAllScopes === 'function') ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
   var ui = SpreadsheetApp.getUi();
   var lock = LockService.getDocumentLock();
   if (!lock.tryLock(1000)) {
