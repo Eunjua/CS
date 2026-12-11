@@ -119,6 +119,27 @@ function findUnregisteredCerts(rows, idx, certMapping) {
   return Object.keys(unregistered);
 }
 
+// ===== 과목 코드(발급과정 시트 코드번호) 없는 자격증 검사 =====
+// NCS 행만 검사 (한국검정평가원은 원래 과정코드 빈칸, 베이비시터는 NCS 파일에 안 들어감)
+// 결과: ['○○지도사 1급 (홍길동 외 2명)', ...]
+function findMissingCourseCodes(rows, idx, courseCodeMap) {
+  var missing = {};
+  var order   = [];
+
+  rows.forEach(function(row) {
+    var titleWithGrade = (row[idx['title_with_grade']] || '').toString().trim();
+    if (!titleWithGrade || courseCodeMap[titleWithGrade]) return;
+    if (!missing[titleWithGrade]) { missing[titleWithGrade] = []; order.push(titleWithGrade); }
+    missing[titleWithGrade].push((row[idx['user_name']] || '').toString().trim());
+  });
+
+  return order.map(function(title) {
+    var names = missing[title];
+    var who   = names.length > 1 ? names[0] + ' 외 ' + (names.length - 1) + '명' : names[0];
+    return title + ' (' + who + ')';
+  });
+}
+
 // ===== 메인 함수 =====
 function createCertificationFiles() {
   var ss          = SpreadsheetApp.getActiveSpreadsheet();
@@ -203,6 +224,18 @@ function createCertificationFiles() {
 
   if (selectedDates.length === 0) {
     SpreadsheetApp.getUi().alert('오늘(' + todayMMDD + ') 날짜의 제작 데이터가 없습니다.\n\n존재하는 날짜: ' + allDates.join(', '));
+    return;
+  }
+
+  // 과목 코드가 없으면 파일을 하나도 만들지 않고 멈춤
+  var todayNcsRows = [];
+  selectedDates.forEach(function(mmdd) { todayNcsRows = todayNcsRows.concat(dateGroups[mmdd].ncs); });
+  var missingCodes = findMissingCourseCodes(todayNcsRows, idx, courseCodeMap);
+  if (missingCodes.length > 0) {
+    SpreadsheetApp.getUi().alert(
+      '❌ 과목 코드가 없는 자격증이 있습니다.\n발급과정 시트에 코드번호를 넣은 뒤 다시 실행해주세요.\n(파일은 만들지 않았습니다)\n\n' +
+      missingCodes.map(function(s) { return '· ' + s; }).join('\n')
+    );
     return;
   }
 
